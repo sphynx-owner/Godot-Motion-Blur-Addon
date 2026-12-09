@@ -163,6 +163,12 @@ void main() {
 	vec3 current_uv = vec3(uvn, depth);
 
 	mat4 inv_view_matrix = view_mat3x4_to_mat4(scene_data.inv_view_matrix);
+
+	// per https://github.com/godotengine/godot/pull/93108, the translation on the inverse view matrix
+	// is negated on double precision builds.
+#ifdef USE_DOUBLE_PRECISION
+	inv_view_matrix[3].xyz = -inv_view_matrix[3].xyz;
+#endif
 	
 	// We take the view position, transform it to a world position, and then back to a view position using the past view matrix, resulting in an estimation of where the pixel
 	// was last frame. This estimation only works for static environment. It breaks for moving objects.
