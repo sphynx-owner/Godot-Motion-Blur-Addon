@@ -297,6 +297,7 @@ void main() {
 		imageStore(debug_1_image, uvi, base_color);
 		imageStore(debug_7_image, uvi, vec4(texelFetch(neighbor_max, uvi / params.tile_size, 0).xy / float(params.tile_size * 2), uvi.x % params.tile_size == 0 || uvi.y % params.tile_size == 0  ? 1.0 : 0.0, 0.0));
 		imageStore(debug_10_image, uvi, base_color);
+		imageStore(debug_12_image, uvi, base_color);
 #endif
 
 		return;
@@ -387,6 +388,17 @@ void main() {
 	imageStore(debug_8_image, uvi, vec4(vn / render_size, uvi.x % params.tile_size == 0 || uvi.y %params.tile_size == 0  ? 1.0 : 0.0, 0.0));
 	imageStore(debug_1_image, uvi, base_color);
 	imageStore(debug_7_image, uvi, vec4(texelFetch(neighbor_max, uvi / params.tile_size, 0).xy / float(params.tile_size * 2), uvi.x % params.tile_size == 0 || uvi.y % params.tile_size == 0  ? 1.0 : 0.0, 0.0));
-	imageStore(debug_10_image, uvi, vec4(pow(sum.r, 1 - imageLoad(debug_9_image, uvi).x * 0.4), sum.gba));
+	imageStore(debug_10_image, uvi, vec4(
+		pow(sum.r, 1 - imageLoad(debug_9_image, uvi).x * 0.4),
+		pow(sum.g, 1 - imageLoad(debug_9_image, uvi).y * 0.4),
+		pow(sum.b, 1 - imageLoad(debug_9_image, uvi).z * 0.4),
+		sum.a
+	));
+	imageStore(debug_12_image, uvi, vec4(
+		pow(sum.r, 1 - imageLoad(debug_11_image, uvi).x * 1),
+		pow(sum.g, 1 - imageLoad(debug_11_image, uvi).y * 1),
+		pow(sum.b, 1 - imageLoad(debug_11_image, uvi).z * 1),
+		sum.a
+	));
 #endif
 }

@@ -15,6 +15,8 @@
 // the result of precision errors.
 #define UV_CHANGE_EPSILON 0.00001
 
+#define LENGTH_SQUARED(vec) dot((vec), (vec))
+
 layout(set = 0, binding = 0) uniform sampler2D depth_sampler;
 layout(set = 0, binding = 1) uniform sampler2D vector_sampler;
 layout(rgba16f, set = 0, binding = 2) uniform writeonly image2D vector_output;
@@ -230,7 +232,7 @@ void main() {
 	// ---------------------------------------------------
 	vec3 base_velocity = camera_uv_change;
 
-	if (depth > 0 || dot(sampled_velocity * render_size, sampled_velocity * render_size) > PIXEL_RADIUS_SQUARED)
+	if (depth > 0 || LENGTH_SQUARED(sampled_velocity * render_size) > PIXEL_RADIUS_SQUARED)
 	{
 		base_velocity.xy = sampled_velocity;
 	}
@@ -240,19 +242,14 @@ void main() {
 	// camera UV change, we end up with the UV change that was caused by the object's motion
 	vec3 object_uv_change = base_velocity - camera_uv_change;
 
-	// Now that we have the 3 components that make the original motion vectors isolated, we
-	// can put them back together after tuning them however we like.
-	// We assume that component magnitudes are between 0 and 1. This must be enforced on the editor interface level.
-	vec3 total_velocity = camera_rotation_uv_change * params.rotation_velocity_multiplier + camera_movement_uv_change * params.movement_velocity_multiplier + object_uv_change * params.object_velocity_multiplier;
-
 	// If depth == 0 (skybox), or the objcet is not static (has some object uv change), clear z velocity.
 	// The z velocity was manually extracted using view matrices and thus can only be safely assumed for static environment.
-	// In the case of background pixels, it does not make much sense for them to have "depth velocity". In addition, the depth velocity
-	// of the background is very saturated since it's a point at infinity that covers large distances easily, and I worry
-	// about noise it might introduce.
-	if (depth == 0 || dot(object_uv_change.xy, object_uv_change.xy) > UV_CHANGE_EPSILON) {
-		total_velocity.z = 0;
+	// In the case of background pixels, it does not make much sense for them to have "depth velocity".
+	if (depth == 0 || LENGTH_SQUARED(object_uv_change.xy) > UV_CHANGE_EPSILON) {
 		base_velocity.z = 0;
+		camera_rotation_uv_change.z = 0;
+		camera_movement_uv_change.z = 0;
+		object_uv_change.z = 0;
 	}
 
 	// This is a heuristic I came up with. Simply scaling down individual components of the original velocity
@@ -270,21 +267,71 @@ void main() {
 	// see any velocity that's larger than 0.4 of the original velocity.
 	// The same logic can be applied in the other direction. If the resulting velocity somehow collapses to a smaller value than the
 	// minimum multiplier's fraction of the original velocity, we can fallback to such original velocity times the minimum multiplier.
+	//
+	// EDIT @sphynx-owner: added hierarcical approach that first handles the camera movement and object velocities as described above,
+	// and then handles the result of that with the camera rotation.
+	// This is done to handle a common case of moving reference frames, such as vehicle interior or 3d huds.
+	// The general limitation with a uniform clamping for each component equally, is that when 2 components cancel each
+	// other out perfectly, and we apply a multiplier to one of them which reveales the hidden vectors, it might saturate
+	// the clamp, and since the clamping reverts to the pre-multiplier velocities, it uses the third, non-cancelled out component
+	// to derive a fallback velocity, multiplied by the largest multiplier amongst the three. If that third component's
+	// configured multiplier is much smaller, that means the third component appears to apply a lot more than the multiplier we
+	// set for it.
+	//
+	// In a moving reference frame, such as inside a vehicle interior, the vehicle's motion cancells out with the camera movement
+	// perfectly. The camera's rotation is also by default set to a very low value as recommended. If we then modify either the
+	// camera movment or object movement multipliers so that they no longer cancel out, and the vehicle moves sufficiently fast,
+	// an agnostic clamping system would revert to using the base velocity, which will be derived from mostly camera rotation, and
+	// mutliply it by the largest multiplier, either the object or camera movment, leading to large camera rotation blur regardless
+	// of the multiplier we set for it.
+	//
+	// Technically this issue could happen for any of the velocity components, and a truly agnostic solution might exist out there
+	// to handle this pitfall for all of them equally. From my relatively short research I found this solution
+	// to solve the biggest offender, being camera rotation in a moving reference frame, with little
+	// additional complexity.
 	// ---------------------------------------------------
-	float max_component_multiplier = max(params.rotation_velocity_multiplier, max(params.movement_velocity_multiplier, params.object_velocity_multiplier));
+	vec3 mov_obj = camera_movement_uv_change + object_uv_change;
 
-	float min_component_multiplier = min(params.rotation_velocity_multiplier, min(params.movement_velocity_multiplier, params.object_velocity_multiplier));
+	vec3 mul_mov_obj = camera_movement_uv_change * params.movement_velocity_multiplier + object_uv_change * params.object_velocity_multiplier;
 
-	vec3 max_fallback_velocity = base_velocity * max_component_multiplier;
 
-	vec3 min_fallback_velocity = base_velocity * min_component_multiplier;
+	vec3 max_mov_obj = mov_obj * max(params.movement_velocity_multiplier, params.object_velocity_multiplier);
 
-	if (dot(total_velocity.xy, total_velocity.xy) > dot(max_fallback_velocity.xy, max_fallback_velocity.xy)) {
-		total_velocity = max_fallback_velocity;
+	vec3 min_mov_obj = mov_obj * min(params.movement_velocity_multiplier, params.object_velocity_multiplier);
+
+
+	float mov_obj_length = LENGTH_SQUARED(mul_mov_obj.xy);
+
+
+	if (mov_obj_length > LENGTH_SQUARED(max_mov_obj.xy)) {
+		mul_mov_obj = max_mov_obj;
+	}
+	else if (mov_obj_length < LENGTH_SQUARED(min_mov_obj.xy)) {
+		mul_mov_obj = min_mov_obj;
 	}
 
-	if (dot(total_velocity.xy, total_velocity.xy) < dot(min_fallback_velocity.xy, min_fallback_velocity.xy)) {
-		total_velocity = min_fallback_velocity;
+
+	vec3 rot_mul_mov_obj = camera_rotation_uv_change + camera_movement_uv_change + object_uv_change;
+
+	vec3 mul_rot_mov_obj = camera_rotation_uv_change * params.rotation_velocity_multiplier + mul_mov_obj;
+
+
+	vec3 max_rot_mov_obj = rot_mul_mov_obj * max(params.rotation_velocity_multiplier, max(params.movement_velocity_multiplier, params.object_velocity_multiplier));
+
+	vec3 min_rot_mov_obj = rot_mul_mov_obj * min(params.rotation_velocity_multiplier, min(params.movement_velocity_multiplier, params.object_velocity_multiplier));
+
+
+	float mul_rot_mov_obj_length = LENGTH_SQUARED(mul_rot_mov_obj.xy);
+	
+
+	vec3 total_velocity = mul_rot_mov_obj;
+
+
+	if (mul_rot_mov_obj_length > LENGTH_SQUARED(max_rot_mov_obj.xy)) {
+		total_velocity = max_rot_mov_obj;
+	}
+	else if (mul_rot_mov_obj_length < LENGTH_SQUARED(min_rot_mov_obj.xy)) {
+		total_velocity = min_rot_mov_obj;
 	}
 	// ---------------------------------------------------
 	
@@ -323,6 +370,12 @@ void main() {
 	imageStore(debug_2_image, uvi, vec4(texelFetch(depth_sampler, uvi, 0).x * 5));
 	imageStore(debug_3_image, uvi, vec4(-sampled_velocity, 0.0, 0.0));
 	imageStore(debug_4_image, uvi, vec4(abs(total_velocity.xy) / render_size, abs(-total_velocity.z) * 1000, depth));
-	imageStore(debug_9_image, uvi, vec4(thresholds_multiplier));
+	imageStore(debug_9_image, uvi, vec4(thresholds_multiplier, 0.0, 0.0, 0.0));
+	imageStore(debug_11_image, uvi, vec4(
+		clamp(length(camera_rotation_uv_change.xy) * 100, 0.0, 1.0),
+		clamp(length(camera_movement_uv_change.xy) * 100, 0.0, 1.0),
+		clamp(length(object_uv_change.xy) * 100, 0.0, 1.0),
+		0.0
+	));
 #endif
 }
