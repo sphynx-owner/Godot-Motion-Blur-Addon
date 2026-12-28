@@ -71,6 +71,8 @@ var _properties_to_remove: Dictionary[String, bool] = {
 
 
 func _init():
+	super()
+	
 	context = "MotionBlur"
 	
 	needs_motion_vectors = true

@@ -19,9 +19,20 @@ const NEIGHBOR_MAX_TEXTURE : StringName = &"neighbor_max"
 var _previous_time : float = 0
 
 
+func _get_shader_stages() -> Array[RDShaderFile]:
+	return [
+		pre_blur_processor_stage,
+		tile_max_x_stage,
+		tile_max_y_stage,
+		neighbor_max_stage,
+		blur_stage,
+		overlay_stage,
+	]
+
+
 func _enhanced_render_callback(render_size : Vector2i):
-	var time : float = float(Time.get_ticks_msec()) / 1000.0
-	
+	var time : float = float(Time.get_ticks_usec()) / 1000000.0
+
 	var delta_time : float = max(time - _previous_time, 0.0000001)
 	
 	_previous_time = time
