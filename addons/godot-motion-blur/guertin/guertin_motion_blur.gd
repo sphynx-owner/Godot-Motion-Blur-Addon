@@ -31,8 +31,8 @@ func _get_shader_stages() -> Array[RDShaderFile]:
 
 
 func _enhanced_render_callback(render_size : Vector2i):
-	var time : float = float(Time.get_ticks_msec()) / 1000.0
-	
+	var time : float = float(Time.get_ticks_usec()) / 1000000.0
+
 	var delta_time : float = max(time - _previous_time, 0.0000001)
 	
 	_previous_time = time
