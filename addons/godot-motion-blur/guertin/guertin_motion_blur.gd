@@ -96,8 +96,6 @@ func _enhanced_render_callback(render_size : Vector2i):
 	
 	var custom_velocity_image: RID = get_texture(CUSTOM_VELOCITY_TEXTURE)
 	
-	var render_groups_count: Vector3i = EasyRenderingUtils.get_groups_count(Vector3i(render_size.x, render_size.y, 1), DEFAULT_GROUP_SIZE)
-	
 	begin_compute("Motion Blur")
 	
 	dispatch_stage(
@@ -109,7 +107,7 @@ func _enhanced_render_callback(render_size : Vector2i):
 			get_buffer_uniform(get_scene_uniform_data_buffer(), 3)
 		],
 		pre_blur_push_constants,
-		render_groups_count
+		Vector3i(render_size.x, render_size.y, 1)
 	)
 	
 	var color_image: RID = get_color_texture()
@@ -120,8 +118,6 @@ func _enhanced_render_callback(render_size : Vector2i):
 	
 	var neighbor_max_image: RID = get_texture(NEIGHBOR_MAX_TEXTURE)
 	
-	var max_x_groups_count: Vector3i = EasyRenderingUtils.get_groups_count(Vector3i(max_x_size.x, max_x_size.y, 1), DEFAULT_GROUP_SIZE)
-	
 	dispatch_stage(
 		tile_max_x_stage, 
 		[
@@ -129,15 +125,10 @@ func _enhanced_render_callback(render_size : Vector2i):
 			get_image_uniform(neighbor_max_image, 1)
 		],
 		tile_max_x_push_constants,
-		max_x_groups_count
+		Vector3i(max_x_size.x, max_x_size.y, 1)
 	)
 	
 	add_barrier()
-	
-	var neighbor_max_groups_count: Vector3i = EasyRenderingUtils.get_groups_count(
-		Vector3i(neighbor_max_size.x, neighbor_max_size.y, 1),
-		DEFAULT_GROUP_SIZE
-	)
 	
 	dispatch_stage(
 		tile_max_y_stage, 
@@ -146,7 +137,7 @@ func _enhanced_render_callback(render_size : Vector2i):
 			get_image_uniform(tile_max_image, 1)
 		],
 		tile_max_y_push_constants,
-		neighbor_max_groups_count
+		Vector3i(neighbor_max_size.x, neighbor_max_size.y, 1)
 	)
 	
 	add_barrier()
@@ -158,7 +149,7 @@ func _enhanced_render_callback(render_size : Vector2i):
 			get_image_uniform(neighbor_max_image, 1)
 		],
 		neighbor_max_push_constants,
-		neighbor_max_groups_count
+		Vector3i(neighbor_max_size.x, neighbor_max_size.y, 1)
 	)
 	
 	add_barrier()
@@ -172,7 +163,7 @@ func _enhanced_render_callback(render_size : Vector2i):
 			get_image_uniform(color_output_image, 3),
 		],
 		blur_push_constants,
-		render_groups_count
+		Vector3i(render_size.x, render_size.y, 1)
 	)
 	
 	add_barrier()
@@ -184,7 +175,7 @@ func _enhanced_render_callback(render_size : Vector2i):
 			get_image_uniform(color_image, 1)
 		],
 		[],
-		render_groups_count
+		Vector3i(render_size.x, render_size.y, 1)
 	)
 	
 	end_compute()
